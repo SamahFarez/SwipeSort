@@ -62,6 +62,7 @@ fun ViewerScreen(ids: List<Long>, start: Int, onClose: () -> Unit) {
 
     val current = items.getOrNull(pager.currentPage.coerceIn(0, items.lastIndex)) ?: items.first()
     val place = Library.places[current.id]
+    val placeEstimated = current.id in Library.estimated
 
     Box(Modifier.fillMaxSize().background(Color(0xFF0E0C16))) {
         HorizontalPager(
@@ -90,7 +91,7 @@ fun ViewerScreen(ids: List<Long>, start: Int, onClose: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(Grouping.fullDate(current.dateTaken), color = Color.White, fontFamily = DisplayFont, fontSize = 18.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(place?.label, current.bucketName).joinToString("  ·  "),
+                    Text(listOfNotNull(place?.label?.let { if (placeEstimated) "≈ $it" else it }, current.bucketName).joinToString("  ·  "),
                         color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { showInfo = true }) { Icon(Icons.Default.Info, "Info", tint = Color.White) }
@@ -127,7 +128,7 @@ fun ViewerScreen(ids: List<Long>, start: Int, onClose: () -> Unit) {
         }
     }
 
-    if (showInfo) InfoDialog(current, place) { showInfo = false }
+    if (showInfo) InfoDialog(current, place, placeEstimated) { showInfo = false }
     if (moving) {
         TargetPickerDialog(
             title = "Move to…",
@@ -256,7 +257,7 @@ private fun VideoPage(item: MediaItem, playing: Boolean, onTap: () -> Unit) {
 }
 
 @Composable
-private fun InfoDialog(item: MediaItem, place: Place?, onDismiss: () -> Unit) {
+private fun InfoDialog(item: MediaItem, place: Place?, estimated: Boolean, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
@@ -265,7 +266,13 @@ private fun InfoDialog(item: MediaItem, place: Place?, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 InfoRow(Icons.Default.Event, Grouping.fullDate(item.dateTaken))
-                InfoRow(Icons.Default.LocationOn, place?.let { listOfNotNull(it.city, it.region, it.country).distinct().joinToString(", ") } ?: "No location")
+                InfoRow(
+                    Icons.Default.LocationOn,
+                    place?.let {
+                        listOfNotNull(it.city, it.region, it.country).distinct().joinToString(", ") +
+                            if (estimated) "\n≈ estimated from photos taken nearby in time" else ""
+                    } ?: "No location"
+                )
                 InfoRow(Icons.Default.Folder, "${item.bucketName}  ·  ${item.relativePath}")
                 InfoRow(Icons.Default.Image, item.name)
                 InfoRow(Icons.Default.AspectRatio, "${item.width} × ${item.height}  ·  ${MediaRepo.aspectLabel(item)}")

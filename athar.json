@@ -1,0 +1,38 @@
+{
+  "id": "swipesort",
+  "name": "SwipeSort",
+  "nameAr": "فرز الصور",
+  "package": "com.swipesort.app",
+  "cat": "other",
+  "icon": "athar-icon.png",
+  "c1": "#8CCBFF",
+  "c2": "#FF9CCB",
+  "version": "3.2",
+  "tagline": {
+    "en": "Your gallery, sorted one swipe at a time",
+    "fr": "Ta galerie, triée d'un simple glissement",
+    "ar": "معرضك مرتّب بسحبة واحدة"
+  },
+  "desc": {
+    "en": "A pastel gallery that groups your photos and videos by month, country and village using their own metadata. Swipe to sort them into albums, filter by date, place, camera or shape, and turn any selection into real folders ready for Instagram.",
+    "fr": "Une galerie pastel qui regroupe tes photos et vidéos par mois, pays et village grâce à leurs métadonnées. Glisse pour les trier dans des albums, filtre par date, lieu, appareil ou format, et transforme n'importe quelle sélection en vrais dossiers prêts pour Instagram.",
+    "ar": "معرض صور بألوان هادئة يرتّب صورك وفيديوهاتك حسب الشهر والبلد والقرية من بياناتها الخاصة. اسحب لفرزها في ألبومات، وصفِّها حسب التاريخ أو المكان أو الكاميرا أو الشكل، وحوّل أي اختيار إلى مجلدات حقيقية جاهزة لإنستغرام."
+  },
+  "changes": {
+    "en": [
+      "More reliable locations: reads GPS from HEIC photos and names places even without Google services",
+      "Photos without GPS get an estimated place from photos taken nearby in time, like Google Photos",
+      "Same signing key for every build: future updates install over the old version"
+    ],
+    "fr": [
+      "Lieux plus fiables : lecture du GPS des photos HEIC et noms des lieux même sans les services Google",
+      "Les photos sans GPS reçoivent un lieu estimé grâce aux photos prises au même moment, comme Google Photos",
+      "Même clé de signature à chaque build : les mises à jour s'installent par-dessus l'ancienne version"
+    ],
+    "ar": [
+      "أماكن أدقّ: قراءة الموقع من صور HEIC وتسمية الأماكن حتى بدون خدمات Google",
+      "الصور بدون موقع تحصل على مكان تقديري من الصور الملتقطة في نفس الوقت، مثل صور Google",
+      "نفس مفتاح التوقيع في كل إصدار: التحديثات القادمة تُثبَّت فوق النسخة القديمة"
+    ]
+  }
+}

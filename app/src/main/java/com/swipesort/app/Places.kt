@@ -10,7 +10,13 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -30,7 +36,7 @@ data class GeoPoint(val lat: Double, val lng: Double)
 private const val LOC_TABLE =
     "CREATE TABLE loc(id INTEGER PRIMARY KEY, modified INTEGER, lat REAL, lng REAL, has INTEGER, camera TEXT)"
 
-class PlaceDb(ctx: Context) : SQLiteOpenHelper(ctx, "places.db", null, 2) {
+class PlaceDb(ctx: Context) : SQLiteOpenHelper(ctx, "places.db", null, 3) {
 
     data class Loc(val modified: Long, val point: GeoPoint?, val camera: String?)
 
@@ -40,7 +46,7 @@ class PlaceDb(ctx: Context) : SQLiteOpenHelper(ctx, "places.db", null, 2) {
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v2 adds the camera model: re-read files, keep the place names we already looked up
+        // v2: camera model. v3: better GPS reading (HEIC). Re-read files, keep the place names already looked up.
         db.execSQL("DROP TABLE IF EXISTS loc")
         db.execSQL(LOC_TABLE)
     }
@@ -102,11 +108,16 @@ object PlaceReader {
         var camera: String? = null
         val point: GeoPoint? = try {
             if (!item.isVideo) {
-                ctx.contentResolver.openInputStream(uri)?.use { stream ->
-                    val exif = ExifInterface(stream)
+                // File descriptor first: works for JPEG, HEIC/HEIF, PNG, WebP and DNG
+                val exif: ExifInterface? = try {
+                    ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd -> ExifInterface(pfd.fileDescriptor) }
+                } catch (e: Exception) {
+                    ctx.contentResolver.openInputStream(uri)?.use { stream -> ExifInterface(stream) }
+                }
+                if (exif != null) {
                     camera = cameraName(exif.getAttribute(ExifInterface.TAG_MAKE), exif.getAttribute(ExifInterface.TAG_MODEL))
                     exif.latLong?.let { GeoPoint(it[0], it[1]) }
-                }
+                } else null
             } else {
                 val r = MediaMetadataRetriever()
                 try {
@@ -119,7 +130,11 @@ object PlaceReader {
         } catch (e: Exception) {
             null
         }
-        return point?.takeIf { !(it.lat == 0.0 && it.lng == 0.0) } to camera
+        val valid = point?.takeIf {
+            !(it.lat == 0.0 && it.lng == 0.0) && it.lat in -90.0..90.0 && it.lng in -180.0..180.0 &&
+                !it.lat.isNaN() && !it.lng.isNaN()
+        }
+        return valid to camera
     }
 
     private fun cameraName(make: String?, model: String?): String? {
@@ -137,8 +152,52 @@ object PlaceReader {
         return GeoPoint(m.groupValues[1].toDouble(), m.groupValues[2].toDouble())
     }
 
-    /** Turns coordinates into country / region / village names (needs internet on most phones). */
+    /**
+     * Turns coordinates into country / region / village names (needs internet).
+     * Phone's geocoder first; OpenStreetMap as a fallback (works on phones without Google services too).
+     */
     suspend fun reverseGeocode(ctx: Context, p: GeoPoint): Place? {
+        val fromPhone = phoneGeocode(ctx, p)
+        if (fromPhone?.country != null) return fromPhone
+        return openStreetMap(p) ?: fromPhone
+    }
+
+    private var lastOsmCall = 0L
+
+    /** OpenStreetMap Nominatim (max 1 request per second, as its rules ask). */
+    private suspend fun openStreetMap(p: GeoPoint): Place? = withContext(Dispatchers.IO) {
+        val wait = 1100 - (System.currentTimeMillis() - lastOsmCall)
+        if (wait > 0) delay(wait)
+        lastOsmCall = System.currentTimeMillis()
+        try {
+            val lang = Locale.getDefault().language.ifBlank { "en" }
+            val url = URL(
+                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&addressdetails=1" +
+                    "&lat=" + "%.5f".format(Locale.US, p.lat) + "&lon=" + "%.5f".format(Locale.US, p.lng) +
+                    "&accept-language=" + lang
+            )
+            val conn = url.openConnection() as HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("User-Agent", "SwipeSort/3.2 (Android personal gallery app)")
+            try {
+                if (conn.responseCode != 200) return@withContext null
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val a = JSONObject(body).optJSONObject("address") ?: return@withContext null
+                fun field(k: String): String? = a.optString(k, "").takeIf { it.isNotBlank() }
+                val city = field("village") ?: field("town") ?: field("city") ?: field("municipality") ?:
+                    field("hamlet") ?: field("suburb") ?: field("county")
+                val region = field("state") ?: field("region") ?: field("province")
+                Place(field("country"), region, city)
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private suspend fun phoneGeocode(ctx: Context, p: GeoPoint): Place? {
         if (!Geocoder.isPresent()) return null
         val geocoder = Geocoder(ctx, Locale.getDefault())
         val address: Address? = try {

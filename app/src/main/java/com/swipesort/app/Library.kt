@@ -47,6 +47,10 @@ object Library {
     var favorites by mutableStateOf<Set<Long>>(emptySet())
         private set
 
+    /** Items whose place is estimated from nearby photos (no GPS of their own), like Google Photos. */
+    var estimated by mutableStateOf<Set<Long>>(emptySet())
+        private set
+
     /** item id -> camera / phone model (from EXIF). */
     var cameras by mutableStateOf<Map<Long, String>>(emptyMap())
         private set
@@ -85,6 +89,38 @@ object Library {
 
     // ---------- places ----------
 
+    private const val ESTIMATE_WINDOW_MS = 3 * 60 * 60 * 1000L
+
+    /**
+     * Photos/videos taken with your own camera but without GPS get the place of the
+     * closest-in-time item that has one (within 3 hours). Adds them to [map]; returns their ids.
+     */
+    private fun estimatePlaces(items: List<MediaItem>, map: HashMap<Long, Place>): Set<Long> {
+        val known = items.mapNotNull { m -> map[m.id]?.let { m.dateTaken to it } }.sortedBy { it.first }
+        if (known.isEmpty()) return emptySet()
+        val times = LongArray(known.size) { known[it].first }
+        val out = HashSet<Long>()
+        for (item in items) {
+            if (map.containsKey(item.id)) continue
+            val src = Meta.source(item)
+            if (src != Source.CAMERA && src != Source.EDITS && src != Source.SNAPCHAT) continue
+            var i = java.util.Arrays.binarySearch(times, item.dateTaken)
+            if (i < 0) i = -i - 1
+            var best: Place? = null
+            var bestGap = Long.MAX_VALUE
+            for (j in intArrayOf(i - 1, i)) {
+                if (j < 0 || j >= times.size) continue
+                val gap = kotlin.math.abs(times[j] - item.dateTaken)
+                if (gap < bestGap) { bestGap = gap; best = known[j].second }
+            }
+            if (best != null && bestGap <= ESTIMATE_WINDOW_MS) {
+                map[item.id] = best
+                out += item.id
+            }
+        }
+        return out
+    }
+
     private fun indexPlaces(ctx: Context) {
         indexJob?.cancel()
         val snapshot = items
@@ -108,7 +144,8 @@ object Library {
                     if (place != null) map[item.id] = place
                     else if (unnamedKeys.add(k)) unnamed++
                 }
-                scope.launch { places = map; cameras = cams; unnamedSpots = unnamed }
+                val est = estimatePlaces(snapshot, map)
+                scope.launch { places = map; cameras = cams; estimated = est; unnamedSpots = unnamed }
             }
 
             publish()
