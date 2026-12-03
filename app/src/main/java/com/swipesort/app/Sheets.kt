@@ -78,7 +78,7 @@ fun FilterSheet(
                 }
                 item {
                     FilterSection("Time of day") {
-                        TimeOfDay.entries.forEach { t -> Chip(t.label, t in f.times, { f = f.copy(times = f.times.toggle(t)) }) }
+                        TimeOfDay.entries.forEach { t -> Chip(t.label, t in f.times, { f = f.copy(times = f.times.toggle(t)) }, leading = timeIcon(t)) }
                     }
                 }
                 if (countries.isNotEmpty()) item {
@@ -93,7 +93,10 @@ fun FilterSheet(
                 }
                 item {
                     FilterSection("Location info") {
-                        LocFilter.entries.forEach { l -> Chip(l.label, f.location == l, { f = f.copy(location = l) }) }
+                        LocFilter.entries.forEach { l ->
+                            Chip(l.label, f.location == l, { f = f.copy(location = l) },
+                                leading = if (l == LocFilter.WITH) Icons.Default.LocationOn else if (l == LocFilter.WITHOUT) Icons.Default.LocationOff else null)
+                        }
                     }
                 }
                 if (albums.size > 1) item {

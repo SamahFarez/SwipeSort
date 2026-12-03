@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         // versionCode = GitHub run number, so every build installs over the previous one (and Athar matches tag v<number>)
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "3.2"
+        versionName = "3.3"
     }
 
     // Same signing key for every build: keystore/debug.keystore (never replace it)

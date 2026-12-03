@@ -111,7 +111,7 @@ fun GlassCard(
     )
 }
 
-/** Pill button filled with the blue→pink gradient. */
+/** Pill button filled with the blue-to-pink gradient. */
 @Composable
 fun GradientButton(
     text: String,
@@ -134,7 +134,8 @@ fun GradientButton(
     ) {
         Text(
             text, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-            letterSpacing = 0.5.sp, maxLines = 1
+            letterSpacing = 0.5.sp, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
     }
 }

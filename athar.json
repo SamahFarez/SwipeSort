@@ -7,7 +7,7 @@
   "icon": "athar-icon.png",
   "c1": "#8CCBFF",
   "c2": "#FF9CCB",
-  "version": "3.2",
+  "version": "3.3",
   "tagline": {
     "en": "Your gallery, sorted one swipe at a time",
     "fr": "Ta galerie, triée d'un simple glissement",
@@ -20,19 +20,19 @@
   },
   "changes": {
     "en": [
-      "More reliable locations: reads GPS from HEIC photos and names places even without Google services",
-      "Photos without GPS get an estimated place from photos taken nearby in time, like Google Photos",
-      "Same signing key for every build: future updates install over the old version"
+      "New Clean mode: swipe left to delete, right to keep, up to favourite, with space freed shown live",
+      "Smart clean: similar shots, screenshots, big videos, WhatsApp media, old downloads",
+      "Places fixed: locations are found again and appear while the scan runs; cleaner icon-based design"
     ],
     "fr": [
-      "Lieux plus fiables : lecture du GPS des photos HEIC et noms des lieux même sans les services Google",
-      "Les photos sans GPS reçoivent un lieu estimé grâce aux photos prises au même moment, comme Google Photos",
-      "Même clé de signature à chaque build : les mises à jour s'installent par-dessus l'ancienne version"
+      "Nouveau mode Nettoyer : glisse à gauche pour supprimer, à droite pour garder, vers le haut pour mettre en favori, avec l'espace libéré en direct",
+      "Nettoyage intelligent : photos similaires, captures d'écran, grosses vidéos, médias WhatsApp, anciens téléchargements",
+      "Lieux corrigés : les emplacements sont de nouveau détectés et apparaissent pendant l'analyse ; design plus clair avec des icônes"
     ],
     "ar": [
-      "أماكن أدقّ: قراءة الموقع من صور HEIC وتسمية الأماكن حتى بدون خدمات Google",
-      "الصور بدون موقع تحصل على مكان تقديري من الصور الملتقطة في نفس الوقت، مثل صور Google",
-      "نفس مفتاح التوقيع في كل إصدار: التحديثات القادمة تُثبَّت فوق النسخة القديمة"
+      "وضع تنظيف جديد: اسحب يسارًا للحذف، يمينًا للإبقاء، وللأعلى للمفضلة، مع عرض المساحة المحرَّرة مباشرة",
+      "تنظيف ذكي: الصور المتشابهة، لقطات الشاشة، الفيديوهات الكبيرة، وسائط واتساب، التنزيلات القديمة",
+      "إصلاح الأماكن: عادت المواقع تُكتشف وتظهر أثناء الفحص، وتصميم أوضح بالأيقونات"
     ]
   }
 }

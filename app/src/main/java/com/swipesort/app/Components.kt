@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 
 // ------------------------------------------------------------------ navigation
 
-enum class HomeTab(val label: String) { PHOTOS("Photos"), ALBUMS("Albums"), PLACES("Places"), ORGANIZE("Organize") }
+enum class HomeTab(val label: String) { PHOTOS("Photos"), ALBUMS("Albums"), PLACES("Places"), ORGANIZE("Swipe") }
 
 sealed interface Route {
     data class AlbumRoute(val bucketId: Long) : Route
@@ -78,6 +78,52 @@ fun ScreenTitle(title: String, subtitle: String?, onBack: (() -> Unit)?, actions
             if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = Palette.InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         actions()
+    }
+}
+
+fun chipIcon(k: ChipKind): ImageVector = when (k) {
+    ChipKind.DATE -> Icons.Default.CalendarMonth
+    ChipKind.PLACE -> Icons.Default.LocationOn
+    ChipKind.ALBUM -> Icons.Default.Folder
+    ChipKind.SHAPE -> Icons.Default.AspectRatio
+    ChipKind.SOURCE -> Icons.Default.Apps
+    ChipKind.TIME -> Icons.Default.Schedule
+    ChipKind.LENGTH -> Icons.Default.Timer
+    ChipKind.CAMERA -> Icons.Default.PhotoCamera
+    ChipKind.LOCATION -> Icons.Default.MyLocation
+}
+
+fun timeIcon(t: TimeOfDay): ImageVector = when (t) {
+    TimeOfDay.MORNING -> Icons.Default.WbTwilight
+    TimeOfDay.AFTERNOON -> Icons.Default.WbSunny
+    TimeOfDay.EVENING -> Icons.Default.WbTwilight
+    TimeOfDay.NIGHT -> Icons.Default.Bedtime
+}
+
+/** One entry in a three-dots menu. */
+data class MenuEntry(val label: String, val icon: ImageVector, val tint: Color = Palette.Ink, val onClick: () -> Unit)
+
+/** Three-dots button that opens a menu (used wherever there are more actions than space). */
+@Composable
+fun OverflowMenu(entries: List<MenuEntry>, glass: Boolean = false, tint: Color = Palette.Ink) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        if (glass) {
+            GlassCircleButton(onClick = { menuOpen = true }, size = 40.dp) {
+                Icon(Icons.Default.MoreVert, "More", tint = tint, modifier = Modifier.size(20.dp))
+            }
+        } else {
+            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More", tint = tint) }
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            entries.forEach { e ->
+                DropdownMenuItem(
+                    text = { Text(e.label, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(e.icon, null, tint = e.tint, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuOpen = false; e.onClick() }
+                )
+            }
+        }
     }
 }
 
@@ -219,6 +265,7 @@ fun MediaGrid(
 
 @Composable
 fun SelectionBar(selected: List<MediaItem>, onClear: () -> Unit) {
+    val nav = LocalNav.current
     val ctx = LocalContext.current
     val actions = LocalMediaActions.current
     val vm = LocalVm.current
@@ -233,19 +280,37 @@ fun SelectionBar(selected: List<MediaItem>, onClear: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onClear) { Icon(Icons.Default.Close, "Cancel", tint = Palette.Ink) }
-        Text("${selected.size} selected", Modifier.weight(1f), color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+        // count badge: never wraps, however many are selected
+        Box(
+            Modifier.clip(RoundedCornerShape(50)).background(BrandGradientDeep).padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text("${selected.size}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.width(6.dp))
+        Text("selected", Modifier.weight(1f), color = Palette.Ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(onClick = { MediaRepo.share(ctx, selected, instagram = true) }) {
             Icon(Icons.AutoMirrored.Filled.Send, "Instagram", tint = Palette.PinkDeep)
         }
         IconButton(onClick = { MediaRepo.share(ctx, selected, instagram = false) }) {
             Icon(Icons.Default.Share, "Share", tint = Palette.Ink)
         }
-        IconButton(onClick = { selected.forEach { Library.toggleFavorite(ctx, it.id) } }) {
-            Icon(Icons.Default.FavoriteBorder, "Favourite", tint = Palette.Ink)
-        }
-        IconButton(onClick = { folderMaker = true }) { Icon(Icons.Default.CreateNewFolder, "Make folders", tint = Palette.BlueDeep) }
-        IconButton(onClick = { moving = true }) { Icon(Icons.Default.DriveFileMove, "Move", tint = Palette.BlueDeep) }
         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.DeleteOutline, "Delete", tint = Palette.Rose) }
+        OverflowMenu(
+            listOf(
+                MenuEntry("Add to favourites", Icons.Default.FavoriteBorder, Palette.PinkDeep) {
+                    selected.forEach { if (it.id !in Library.favorites) Library.toggleFavorite(ctx, it.id) }
+                },
+                MenuEntry("Move to album", Icons.Default.DriveFileMove, Palette.BlueDeep) { moving = true },
+                MenuEntry("Make folders", Icons.Default.CreateNewFolder, Palette.BlueDeep) { folderMaker = true },
+                MenuEntry("Clean these (keep or delete)", Icons.Default.CleaningServices, Palette.PinkDeep) {
+                    val nav0 = nav
+                    vm.startClean(selected, "Selection")
+                    onClear()
+                    nav0.stack.clear()
+                    nav0.tab = HomeTab.ORGANIZE
+                },
+            )
+        )
     }
 
     if (moving) {
@@ -294,7 +359,7 @@ fun BrowseScreen(
     onBack: (() -> Unit)?,
     stateKey: String,
     initialFilters: Filters = Filters(),
-    extraActions: @Composable RowScope.() -> Unit = {},
+    menuItems: List<MenuEntry> = emptyList(),
 ) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
@@ -332,18 +397,20 @@ fun BrowseScreen(
             SelectionBar(selectedItems, onClear = { selection.clear() })
         } else {
             ScreenTitle(title, subtitle ?: Grouping.countLabel(items), onBack) {
-                extraActions()
-                Spacer(Modifier.width(6.dp))
-                SoftIconButton(Icons.Default.CreateNewFolder, "Make folders", tint = Palette.BlueDeep) { folderSheet = true }
-                Spacer(Modifier.width(6.dp))
                 SoftIconButton(Icons.Default.Search, "Search", tint = if (searching) Palette.PinkDeep else Palette.Ink) {
                     searching = !searching; if (!searching) query = ""
                 }
                 Spacer(Modifier.width(6.dp))
-                SoftIconButton(Icons.Default.GridView, "Grid size") {
-                    columns = if (columns >= 5) 3 else columns + 1
-                    prefs.edit().putInt("columns", columns).apply()
-                }
+                OverflowMenu(
+                    menuItems + listOf(
+                        MenuEntry("Make folders", Icons.Default.CreateNewFolder, Palette.BlueDeep) { folderSheet = true },
+                        MenuEntry("Grid: ${if (columns >= 5) 3 else columns + 1} per row", Icons.Default.GridView) {
+                            columns = if (columns >= 5) 3 else columns + 1
+                            prefs.edit().putInt("columns", columns).apply()
+                        },
+                    ),
+                    glass = true
+                )
             }
         }
 
@@ -405,13 +472,17 @@ fun BrowseScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(active.size) { i ->
-                    val (label, without) = active[i]
+                    val chip = active[i]
+                    val label = chip.label
+                    val without = chip.without
                     Row(
                         Modifier.clip(RoundedCornerShape(50)).background(Palette.PinkSoft)
                             .clickable { filters = without }.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(label, fontSize = 12.sp, color = Palette.Ink)
+                        Icon(chipIcon(chip.kind), null, tint = Palette.PinkDeep, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(label, fontSize = 12.sp, color = Palette.Ink, maxLines = 1)
                         Spacer(Modifier.width(4.dp))
                         Icon(Icons.Default.Close, "Remove", tint = Palette.PinkDeep, modifier = Modifier.size(14.dp))
                     }
@@ -444,7 +515,7 @@ fun BrowseScreen(
         } else if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    if (kind == Kind.FAVORITES) "No favourites yet.\nTap ♡ on a photo to add it."
+                    if (kind == Kind.FAVORITES) "No favourites yet.\nTap the heart on a photo to add it."
                     else if (!filters.isEmpty()) "Nothing matches these filters."
                     else "Nothing here yet.",
                     color = Palette.InkSoft, fontFamily = DisplayFont, fontSize = 18.sp,

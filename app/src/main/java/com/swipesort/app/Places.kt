@@ -36,7 +36,7 @@ data class GeoPoint(val lat: Double, val lng: Double)
 private const val LOC_TABLE =
     "CREATE TABLE loc(id INTEGER PRIMARY KEY, modified INTEGER, lat REAL, lng REAL, has INTEGER, camera TEXT)"
 
-class PlaceDb(ctx: Context) : SQLiteOpenHelper(ctx, "places.db", null, 3) {
+class PlaceDb(ctx: Context) : SQLiteOpenHelper(ctx, "places.db", null, 4) {
 
     data class Loc(val modified: Long, val point: GeoPoint?, val camera: String?)
 
@@ -46,7 +46,7 @@ class PlaceDb(ctx: Context) : SQLiteOpenHelper(ctx, "places.db", null, 3) {
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v2: camera model. v3: better GPS reading (HEIC). Re-read files, keep the place names already looked up.
+        // v2: camera model. v3/v4: better GPS reading (HEIC, failed reads not cached). Re-read files, keep the place names already looked up.
         db.execSQL("DROP TABLE IF EXISTS loc")
         db.execSQL(LOC_TABLE)
     }
@@ -102,39 +102,58 @@ object PlaceReader {
     /** ~1 km grid key, so nearby photos share one place lookup. */
     fun key(p: GeoPoint): String = "%.2f,%.2f".format(Locale.US, p.lat, p.lng)
 
-    /** Reads the GPS position (and camera model) stored inside the photo/video. */
-    fun readMeta(ctx: Context, item: MediaItem): Pair<GeoPoint?, String?> {
-        val uri = try { MediaStore.setRequireOriginal(item.uri) } catch (e: Exception) { item.uri }
-        var camera: String? = null
-        val point: GeoPoint? = try {
-            if (!item.isVideo) {
-                // File descriptor first: works for JPEG, HEIC/HEIF, PNG, WebP and DNG
-                val exif: ExifInterface? = try {
-                    ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd -> ExifInterface(pfd.fileDescriptor) }
-                } catch (e: Exception) {
-                    ctx.contentResolver.openInputStream(uri)?.use { stream -> ExifInterface(stream) }
-                }
-                if (exif != null) {
-                    camera = cameraName(exif.getAttribute(ExifInterface.TAG_MAKE), exif.getAttribute(ExifInterface.TAG_MODEL))
-                    exif.latLong?.let { GeoPoint(it[0], it[1]) }
-                } else null
-            } else {
-                val r = MediaMetadataRetriever()
-                try {
-                    r.setDataSource(ctx, uri)
-                    parseIso6709(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
-                } finally {
-                    try { r.release() } catch (_: Exception) {}
-                }
-            }
+    /**
+     * Reads the GPS position (and camera model) stored inside the photo/video.
+     * Returns null if the file couldn't be read at all (so it is retried later, not cached as "no location").
+     */
+    fun readMeta(ctx: Context, item: MediaItem): Pair<GeoPoint?, String?>? {
+        val original = try { MediaStore.setRequireOriginal(item.uri) } catch (e: Exception) { item.uri }
+        return if (item.isVideo) readVideo(ctx, original) ?: readVideo(ctx, item.uri)
+        else readPhoto(ctx, original, item) ?: readPhoto(ctx, item.uri, item)
+    }
+
+    private fun readPhoto(ctx: Context, uri: android.net.Uri, item: MediaItem): Pair<GeoPoint?, String?>? {
+        val resolver = ctx.contentResolver
+        // 1) stream (fast, works for JPEG/PNG/WebP), 2) file descriptor (needed for some HEIC/HEIF files)
+        var exif: ExifInterface? = try {
+            resolver.openInputStream(uri)?.use { ExifInterface(it) }
         } catch (e: Exception) {
             null
         }
-        val valid = point?.takeIf {
-            !(it.lat == 0.0 && it.lng == 0.0) && it.lat in -90.0..90.0 && it.lng in -180.0..180.0 &&
-                !it.lat.isNaN() && !it.lng.isNaN()
+        if (exif == null) {
+            exif = try {
+                resolver.openFileDescriptor(uri, "r")?.use { ExifInterface(it.fileDescriptor) }
+            } catch (e: Exception) {
+                null
+            }
         }
-        return valid to camera
+        if (exif == null) return null
+        var point = exif.latLong?.let { GeoPoint(it[0], it[1]) }
+        if (point == null && item.name.lowercase().let { it.endsWith(".heic") || it.endsWith(".heif") }) {
+            point = try {
+                resolver.openFileDescriptor(uri, "r")?.use { pfd -> ExifInterface(pfd.fileDescriptor).latLong }
+                    ?.let { GeoPoint(it[0], it[1]) }
+            } catch (e: Exception) { null }
+        }
+        val camera = cameraName(exif.getAttribute(ExifInterface.TAG_MAKE), exif.getAttribute(ExifInterface.TAG_MODEL))
+        return valid(point) to camera
+    }
+
+    private fun readVideo(ctx: Context, uri: android.net.Uri): Pair<GeoPoint?, String?>? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(ctx, uri)
+            valid(parseIso6709(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))) to null
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { r.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun valid(p: GeoPoint?): GeoPoint? = p?.takeIf {
+        !it.lat.isNaN() && !it.lng.isNaN() && !(it.lat == 0.0 && it.lng == 0.0) &&
+            it.lat in -90.0..90.0 && it.lng in -180.0..180.0
     }
 
     private fun cameraName(make: String?, model: String?): String? {

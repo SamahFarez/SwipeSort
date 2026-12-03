@@ -20,14 +20,18 @@ enum class Source(val label: String) {
 }
 
 enum class TimeOfDay(val label: String) {
-    MORNING("🌅 Morning"), AFTERNOON("☀️ Afternoon"), EVENING("🌇 Evening"), NIGHT("🌙 Night")
+    MORNING("Morning"), AFTERNOON("Afternoon"), EVENING("Evening"), NIGHT("Night")
 }
 
 enum class Length(val label: String, val minMs: Long, val maxMs: Long) {
     SHORT("< 15 s", 0, 15_000), REEL("15–60 s", 15_000, 60_000), MEDIUM("1–3 min", 60_000, 180_000), LONG("> 3 min", 180_000, Long.MAX_VALUE)
 }
 
-enum class LocFilter(val label: String) { ANY("Any"), WITH("📍 Has location"), WITHOUT("No location") }
+enum class LocFilter(val label: String) { ANY("Any"), WITH("Has location"), WITHOUT("No location") }
+
+enum class ChipKind { DATE, PLACE, ALBUM, SHAPE, SOURCE, TIME, LENGTH, CAMERA, LOCATION }
+
+data class ActiveChip(val label: String, val kind: ChipKind, val without: Filters)
 
 /** Everything you can filter on — all read from the photo/video metadata. */
 data class Filters(
@@ -121,20 +125,20 @@ object Meta {
     fun apply(items: List<MediaItem>, f: Filters, places: Map<Long, Place>, cameras: Map<Long, String>): List<MediaItem> =
         if (f.isEmpty()) items else items.filter { matches(it, f, places, cameras) }
 
-    /** Small removable chips describing the active filters. */
-    fun activeChips(f: Filters): List<Pair<String, Filters>> {
-        val out = mutableListOf<Pair<String, Filters>>()
-        f.years.sorted().forEach { y -> out += "$y" to f.copy(years = f.years - y) }
-        f.months.sorted().forEach { m -> out += monthName(m) to f.copy(months = f.months - m) }
-        f.countries.forEach { c -> out += "📍 $c" to f.copy(countries = f.countries - c) }
-        f.cities.forEach { c -> out += c to f.copy(cities = f.cities - c) }
-        f.albums.forEach { a -> out += "📁 $a" to f.copy(albums = f.albums - a) }
-        f.shapes.forEach { s -> out += s.label to f.copy(shapes = f.shapes - s) }
-        f.sources.forEach { s -> out += s.label to f.copy(sources = f.sources - s) }
-        f.times.forEach { t -> out += t.label to f.copy(times = f.times - t) }
-        f.lengths.forEach { l -> out += l.label to f.copy(lengths = f.lengths - l) }
-        f.cameras.forEach { c -> out += "📷 $c" to f.copy(cameras = f.cameras - c) }
-        if (f.location != LocFilter.ANY) out += f.location.label to f.copy(location = LocFilter.ANY)
+    /** Small removable chips describing the active filters (label, kind for the icon, filters without it). */
+    fun activeChips(f: Filters): List<ActiveChip> {
+        val out = mutableListOf<ActiveChip>()
+        f.years.sorted().forEach { y -> out += ActiveChip("$y", ChipKind.DATE, f.copy(years = f.years - y)) }
+        f.months.sorted().forEach { m -> out += ActiveChip(monthName(m), ChipKind.DATE, f.copy(months = f.months - m)) }
+        f.countries.forEach { c -> out += ActiveChip(c, ChipKind.PLACE, f.copy(countries = f.countries - c)) }
+        f.cities.forEach { c -> out += ActiveChip(c, ChipKind.PLACE, f.copy(cities = f.cities - c)) }
+        f.albums.forEach { a -> out += ActiveChip(a, ChipKind.ALBUM, f.copy(albums = f.albums - a)) }
+        f.shapes.forEach { s -> out += ActiveChip(s.label, ChipKind.SHAPE, f.copy(shapes = f.shapes - s)) }
+        f.sources.forEach { s -> out += ActiveChip(s.label, ChipKind.SOURCE, f.copy(sources = f.sources - s)) }
+        f.times.forEach { t -> out += ActiveChip(t.label, ChipKind.TIME, f.copy(times = f.times - t)) }
+        f.lengths.forEach { l -> out += ActiveChip(l.label, ChipKind.LENGTH, f.copy(lengths = f.lengths - l)) }
+        f.cameras.forEach { c -> out += ActiveChip(c, ChipKind.CAMERA, f.copy(cameras = f.cameras - c)) }
+        if (f.location != LocFilter.ANY) out += ActiveChip(f.location.label, ChipKind.LOCATION, f.copy(location = LocFilter.ANY))
         return out
     }
 

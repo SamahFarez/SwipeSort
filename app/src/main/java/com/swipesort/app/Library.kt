@@ -121,14 +121,23 @@ object Library {
         return out
     }
 
+    /** Set when a refresh happens while a scan is running: scan once more at the end. */
+    @Volatile private var rescanRequested = false
+    var indexPhase by mutableStateOf("")
+        private set
+
     private fun indexPlaces(ctx: Context) {
-        indexJob?.cancel()
+        // Never cancel a running scan (that used to restart it on every app resume and places were never named)
+        if (indexJob?.isActive == true) { rescanRequested = true; return }
+        rescanRequested = false
         val snapshot = items
         indexJob = scope.launch(Dispatchers.IO) {
             val database = db ?: PlaceDb(ctx).also { db = it }
             val canRead = MediaRepo.hasLocationPermission(ctx)
             val locs = HashMap(database.allLocs())
             val geo = HashMap(database.allGeo())
+            var failuresInARow = 0
+            var namingPaused = false
 
             fun publish() {
                 val map = HashMap<Long, Place>()
@@ -148,47 +157,58 @@ object Library {
                 scope.launch { places = map; cameras = cams; estimated = est; unnamedSpots = unnamed }
             }
 
+            /** Names every spot we know about that has no name yet. */
+            suspend fun nameSpots(points: Collection<GeoPoint>) {
+                if (namingPaused) return
+                val missing = points.associateBy { PlaceReader.key(it) }.filterKeys { it !in geo }
+                for ((k, point) in missing) {
+                    if (!isActive || namingPaused) return
+                    val place = PlaceReader.reverseGeocode(ctx, point)
+                    if (place?.country != null) {
+                        geo[k] = place
+                        database.putGeo(k, place)
+                        failuresInARow = 0
+                    } else if (++failuresInARow >= 6) {
+                        namingPaused = true // probably offline: keep reading GPS, name the rest next time
+                    }
+                }
+            }
+
             publish()
 
-            // 1) read GPS from files we haven't looked at yet
+            // Read GPS + camera from new/changed files, naming places as we go so they appear quickly
             val todo = if (canRead) snapshot.filter { locs[it.id]?.modified != it.dateModified } else emptyList()
-            withContext(Dispatchers.Main) { indexing = todo.isNotEmpty(); indexDone = 0; indexTotal = todo.size }
+            withContext(Dispatchers.Main) {
+                indexing = true; indexDone = 0; indexTotal = todo.size; indexPhase = "Reading photo locations"
+            }
             val batch = ArrayList<Pair<Long, PlaceDb.Loc>>()
-            todo.forEachIndexed { i, item ->
+            val newPoints = ArrayList<GeoPoint>()
+            for ((i, item) in todo.withIndex()) {
                 if (!isActive) return@launch
-                val (p, camera) = PlaceReader.readMeta(ctx, item)
-                val loc = PlaceDb.Loc(item.dateModified, p, camera)
-                locs[item.id] = loc
-                batch += item.id to loc
-                if (batch.size >= 100 || i == todo.lastIndex) {
-                    database.putLocs(batch); batch.clear()
+                val meta = PlaceReader.readMeta(ctx, item)
+                if (meta != null) { // null = file couldn't be read: don't cache, try again next time
+                    val loc = PlaceDb.Loc(item.dateModified, meta.first, meta.second)
+                    locs[item.id] = loc
+                    batch += item.id to loc
+                    meta.first?.let { newPoints += it }
+                }
+                if (batch.size >= 60 || i == todo.lastIndex) {
+                    if (batch.isNotEmpty()) database.putLocs(batch)
+                    batch.clear()
+                    nameSpots(newPoints)
+                    newPoints.clear()
+                    publish()
                     val done = i + 1
                     withContext(Dispatchers.Main) { indexDone = done }
                 }
             }
 
-            // 2) name the spots (country / region / village)
-            val keys = locs.values.mapNotNull { it.point }.associateBy { PlaceReader.key(it) }
-            val missing = keys.filterKeys { it !in geo }
-            if (missing.isNotEmpty()) withContext(Dispatchers.Main) { indexing = true; indexDone = 0; indexTotal = missing.size }
-            var n = 0
-            var failuresInARow = 0
-            for ((k, point) in missing) {
-                if (!isActive) return@launch
-                val place = PlaceReader.reverseGeocode(ctx, point)
-                if (place != null && place.country != null) {
-                    geo[k] = place
-                    database.putGeo(k, place)
-                    failuresInARow = 0
-                } else {
-                    failuresInARow++
-                    if (failuresInARow >= 8) break // probably offline; try again next time
-                }
-                n++
-                if (n % 10 == 0) { publish(); val d = n; withContext(Dispatchers.Main) { indexDone = d } }
-            }
+            // Name any spots still without a name (from earlier scans)
+            withContext(Dispatchers.Main) { indexPhase = "Naming places" }
+            nameSpots(locs.values.mapNotNull { it.point })
             publish()
-            withContext(Dispatchers.Main) { indexing = false }
+            withContext(Dispatchers.Main) { indexing = false; indexPhase = "" }
+            if (rescanRequested) withContext(Dispatchers.Main) { indexJob = null; indexPlaces(ctx) }
         }
     }
 }

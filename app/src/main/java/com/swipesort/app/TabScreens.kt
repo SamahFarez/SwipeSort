@@ -166,7 +166,7 @@ private fun AlbumCard(a: Album, onClick: () -> Unit) {
         Text(a.name, fontFamily = DisplayFont, fontSize = 18.sp, color = Palette.Ink, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
         Text("${a.count}" + if (a.videoCount > 0) " · ${a.videoCount} videos" else "", fontSize = 12.sp,
-            color = Palette.InkSoft, modifier = Modifier.padding(horizontal = 4.dp))
+            color = Palette.InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
 
@@ -180,13 +180,19 @@ fun AlbumDetail(bucketId: Long) {
     BrowseScreen(
         title = name, subtitle = null, items = items, defaultGroup = GroupBy.MONTH,
         onBack = { nav.pop() }, stateKey = "album_$bucketId",
-        extraActions = {
-            SoftIconButton(Icons.Default.Swipe, "Sort with swipes", tint = Palette.PinkDeep) {
-                vm.updateSource(bucketId)
+        menuItems = listOf(
+            MenuEntry("Clean this album", Icons.Default.CleaningServices, Palette.PinkDeep) {
+                vm.startClean(items, name)
                 nav.stack.clear()
                 nav.tab = HomeTab.ORGANIZE
-            }
-        }
+            },
+            MenuEntry("Organize this album", Icons.Default.Swipe, Palette.BlueDeep) {
+                vm.updateSource(bucketId)
+                vm.updateMode(SwipeMode.ORGANIZE)
+                nav.stack.clear()
+                nav.tab = HomeTab.ORGANIZE
+            },
+        )
     )
 }
 
@@ -197,7 +203,7 @@ fun SmartDetail(kind: Kind) {
     val favs = Library.favorites
     val items = remember(all, favs, kind) { Grouping.filter(all, kind, favs) }
     BrowseScreen(
-        title = kind.label.removePrefix("★ "), subtitle = null, items = items, defaultGroup = GroupBy.MONTH,
+        title = kind.label, subtitle = null, items = items, defaultGroup = GroupBy.MONTH,
         onBack = { nav.pop() }, stateKey = "smart_${kind.name}"
     )
 }
@@ -252,7 +258,10 @@ fun PlacesTab() {
             }
             if (Library.indexing) item {
                 GlassCard(Modifier.fillMaxWidth()) {
-                    Text("Finding places…", fontFamily = DisplayFont, fontSize = 18.sp, color = Palette.Ink)
+                    Text(Library.indexPhase.ifBlank { "Finding places" }, fontFamily = DisplayFont, fontSize = 18.sp, color = Palette.Ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Places appear as they are found. You can keep using the app.", fontSize = 12.sp, color = Palette.InkSoft)
+                    Spacer(Modifier.height(4.dp))
                     Spacer(Modifier.height(8.dp))
                     val total = Library.indexTotal.coerceAtLeast(1)
                     LinearProgressIndicator(
@@ -261,7 +270,7 @@ fun PlacesTab() {
                         color = Palette.PinkDeep, trackColor = Palette.BlueSoft
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text("${Library.indexDone} / ${Library.indexTotal} · only slow the first time", fontSize = 12.sp, color = Palette.InkSoft)
+                    Text("${Library.indexDone} / ${Library.indexTotal}", fontSize = 12.sp, color = Palette.InkSoft, maxLines = 1)
                 }
             } else if (Library.unnamedSpots > 0 && hasLocation) item {
                 GlassCard(Modifier.fillMaxWidth()) {

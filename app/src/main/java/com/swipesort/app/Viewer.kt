@@ -106,11 +106,15 @@ fun ViewerScreen(ids: List<Long>, start: Int, onClose: () -> Unit) {
                     .navigationBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 if (MediaRepo.isReelReady(current)) {
-                    Text(
-                        "✦ Reels-ready 9:16", color = Color.White, fontSize = 12.sp,
-                        modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(50))
-                            .background(BrandGradientDeep).padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(50))
+                            .background(BrandGradientDeep).padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Movie, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reels-ready 9:16", color = Color.White, fontSize = 12.sp, maxLines = 1)
+                    }
                     Spacer(Modifier.height(10.dp))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -121,8 +125,13 @@ fun ViewerScreen(ids: List<Long>, start: Int, onClose: () -> Unit) {
                     }
                     ViewerAction(if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favourite",
                         tint = if (fav) Palette.Pink else Color.White) { Library.toggleFavorite(ctx, current.id) }
-                    ViewerAction(Icons.Default.CreateNewFolder, "Move") { moving = true }
                     ViewerAction(Icons.Default.DeleteOutline, "Delete", tint = Palette.Rose) { confirmDelete = true }
+                    ViewerMore(
+                        listOf(
+                            MenuEntry("Move to album", Icons.Default.DriveFileMove, Palette.BlueDeep) { moving = true },
+                            MenuEntry("Details", Icons.Default.Info) { showInfo = true },
+                        )
+                    )
                 }
             }
         }
@@ -155,7 +164,25 @@ private fun ViewerAction(icon: ImageVector, label: String, tint: Color = Color.W
             contentAlignment = Alignment.Center
         ) { Icon(icon, label, tint = tint, modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.height(4.dp))
-        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
+        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+/** "More" button styled like the other viewer actions, opening a menu. */
+@Composable
+private fun ViewerMore(entries: List<MenuEntry>) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        ViewerAction(Icons.Default.MoreHoriz, "More") { menuOpen = true }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            entries.forEach { e ->
+                DropdownMenuItem(
+                    text = { Text(e.label, color = Palette.Ink, maxLines = 1) },
+                    leadingIcon = { Icon(e.icon, null, tint = e.tint, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuOpen = false; e.onClick() }
+                )
+            }
+        }
     }
 }
 

@@ -17,7 +17,7 @@ enum class GroupBy(val label: String) {
 }
 
 enum class Kind(val label: String) {
-    ALL("All"), PHOTOS("Photos"), VIDEOS("Videos"), REELS("Reels 9:16"), FAVORITES("★ Favourites")
+    ALL("All"), PHOTOS("Photos"), VIDEOS("Videos"), REELS("Reels 9:16"), FAVORITES("Favourites")
 }
 
 data class Section(val key: String, val title: String, val subtitle: String?, val items: List<MediaItem>)
